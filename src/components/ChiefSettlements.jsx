@@ -58,30 +58,63 @@ export default function ChiefSettlements({
   const settlementsTotal = settlements.reduce((sum, s) => sum + s.amount, 0);
   const owedUpToDate = Math.max(0, salesTotalUpToDate - settlementsTotal);
 
+  // FIFO Payment Attribution of all time (to account for payments made on any date)
+  const saleAttributions = {}; // { [saleId]: { paidAmt, remainingAmt } }
+  const allCustomerIds = [...new Set(sales.map(s => s.customerId))];
+
+  allCustomerIds.forEach(custId => {
+    // Total payments of all time made by this customer
+    const totalPayments = payments
+      .filter(p => p.customerId === custId)
+      .reduce((sum, p) => sum + p.amount, 0);
+
+    // Sales of all time for this customer, sorted chronologically
+    const customerSales = sales
+      .filter(s => s.customerId === custId)
+      .sort((a, b) => {
+        const dateDiff = new Date(a.date) - new Date(b.date);
+        if (dateDiff !== 0) return dateDiff;
+        const shiftOrder = { morning: 1, noon: 2, night: 3 };
+        const aVal = shiftOrder[a.timeSlot] || 1;
+        const bVal = shiftOrder[b.timeSlot] || 1;
+        return aVal - bVal;
+      });
+
+    let remainingPayment = totalPayments;
+
+    customerSales.forEach(sale => {
+      const saleCost = sale.netTotal;
+      const paid = Math.min(saleCost, remainingPayment);
+      remainingPayment -= paid;
+      saleAttributions[sale.id] = {
+        paidAmt: paid,
+        remainingAmt: saleCost - paid
+      };
+    });
+  });
+
   // Calculate active ledger totals within the filtered date range (latestSettlementDate < slot.date <= date)
-  const activeSalesOwed = sales
-    .filter(s => (!latestSettlementDate || s.date > latestSettlementDate) && s.date <= date)
-    .reduce((sum, s) => sum + s.netTotal, 0);
+  const activeSales = sales.filter(s => 
+    (!latestSettlementDate || s.date > latestSettlementDate) && s.date <= date
+  );
 
-  const activePaymentsReceived = payments
-    .filter(p => (!latestSettlementDate || p.date > latestSettlementDate) && p.date <= date)
-    .reduce((sum, p) => sum + p.amount, 0);
+  const activeSalesOwed = activeSales.reduce((sum, s) => sum + s.netTotal, 0);
 
-  const activeDuesRemaining = Math.max(0, activeSalesOwed - activePaymentsReceived);
+  // Sum up remaining unpaid balances of active sales after allocating all-time payments
+  const activeDuesRemaining = activeSales.reduce((sum, s) => {
+    const attr = saleAttributions[s.id] || { paidAmt: 0, remainingAmt: s.netTotal };
+    return sum + attr.remainingAmt;
+  }, 0);
 
-  // Compile all unique date/shift slots from both sales and payments to group them
+  const activeCollectedAmt = activeSalesOwed - activeDuesRemaining;
+
+  // Compile all unique date/shift slots from sales to group them (Only details of bought foods)
   const allSlotsMap = {};
 
   sales.forEach(s => {
     const shift = s.timeSlot || 'morning'; // Fallback if timeSlot is missing in old logs
     const key = `${s.date}_${shift}`;
     allSlotsMap[key] = { date: s.date, timeSlot: shift };
-  });
-
-  payments.forEach(p => {
-    const shift = p.timeSlot || 'morning'; // Fallback if timeSlot is missing in old logs
-    const key = `${p.date}_${shift}`;
-    allSlotsMap[key] = { date: p.date, timeSlot: shift };
   });
 
   // Sort slots and filter out slots on or before the latest settlement date, and up to the selected payout date
@@ -147,7 +180,7 @@ export default function ChiefSettlements({
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.35rem' }}>
               <label className="form-label" style={{ marginBottom: 0 }}>Payout Date</label>
               <span style={{ fontSize: '0.7rem', color: 'var(--accent-gold)', fontWeight: 'bold' }}>
-                Owed up to date: ₹{owedUpToDate.toFixed(2)}
+                Cash in hand up to date: ₹{activeCollectedAmt.toFixed(2)}
               </span>
             </div>
             <input
@@ -165,11 +198,11 @@ export default function ChiefSettlements({
               <button
                 type="button"
                 className="btn btn-secondary"
-                onClick={() => setAmount(owedUpToDate.toFixed(2))}
-                disabled={owedUpToDate <= 0}
+                onClick={() => setAmount(activeCollectedAmt.toFixed(2))}
+                disabled={activeCollectedAmt <= 0}
                 style={{ padding: '0.1rem 0.5rem', fontSize: '0.65rem' }}
               >
-                Fill calculated (₹{owedUpToDate.toFixed(2)})
+                Fill collected (₹{activeCollectedAmt.toFixed(2)})
               </button>
             </div>
             <input
@@ -273,7 +306,7 @@ export default function ChiefSettlements({
               <h3 className="panel-title" style={{ color: 'var(--primary)' }}>
                 Collections & Receivables Ledger
               </h3>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Payments & Dues by Date & Shift</span>
+              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Dues & unpaid balances by shift</span>
             </div>
 
             {sortedSlots.length === 0 ? (
@@ -282,38 +315,10 @@ export default function ChiefSettlements({
               <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', maxHeight: '500px', overflowY: 'auto', paddingRight: '0.5rem' }}>
                 {sortedSlots.map(slot => {
                   const shiftSales = sales.filter(s => s.date === slot.date && (s.timeSlot || 'morning') === slot.timeSlot);
-                  const shiftPayments = payments.filter(p => p.date === slot.date && (p.timeSlot || 'morning') === slot.timeSlot);
+                  if (shiftSales.length === 0) return null;
 
-                  const receivedTotal = shiftPayments.reduce((s, p) => s + p.amount, 0);
-
-                  // Calculate remaining dues by customer for this specific shift's orders
-                  const customerDues = [];
-
-                  // Collect all customers involved in this shift
-                  const customerIds = new Set([
-                    ...shiftSales.map(s => s.customerId),
-                    ...shiftPayments.map(p => p.customerId)
-                  ]);
-
-                  customerIds.forEach(custId => {
-                    const custSales = shiftSales.filter(s => s.customerId === custId);
-                    const custPayments = shiftPayments.filter(p => p.customerId === custId);
-
-                    const ordersCost = custSales.reduce((s, sObj) => s + sObj.netTotal, 0);
-                    const paymentsAmt = custPayments.reduce((s, pObj) => s + pObj.amount, 0);
-
-                    const remaining = ordersCost - paymentsAmt;
-
-                    if (remaining > 0) {
-                      const customer = customers.find(c => c.id === custId);
-                      customerDues.push({
-                        name: customer ? customer.name : 'Unknown',
-                        due: remaining
-                      });
-                    }
-                  });
-
-                  if (receivedTotal === 0 && customerDues.length === 0) return null;
+                  // Get all unique customers who made purchases in this shift
+                  const customerIds = [...new Set(shiftSales.map(s => s.customerId))];
 
                   return (
                     <div key={`${slot.date}_${slot.timeSlot}`} style={{ paddingBottom: '0.75rem', borderBottom: '1px dashed var(--border-light)' }}>
@@ -322,26 +327,53 @@ export default function ChiefSettlements({
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', paddingLeft: '0.5rem' }}>
-                        {/* Amount Obtained total for this shift (no customer name) */}
-                        {receivedTotal > 0 && (
-                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--primary)', fontWeight: '500' }}>
-                            <span>Received :</span>
-                            <span>₹{receivedTotal.toFixed(2)}</span>
-                          </div>
-                        )}
+                        {customerIds.map(custId => {
+                          const custShiftSales = shiftSales.filter(s => s.customerId === custId);
+                          const customer = customers.find(c => c.id === custId);
+                          const customerName = customer ? customer.name : 'Unknown Customer';
 
-                        {/* Customer Dues list */}
-                        {customerDues.length > 0 && (
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.2rem', marginTop: '0.2rem', borderTop: receivedTotal > 0 ? '1px dotted var(--border-light)' : 'none', paddingTop: receivedTotal > 0 ? '0.2rem' : 'none' }}>
-                            <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', textTransform: 'uppercase' }}>Dues:</span>
-                            {customerDues.map(cd => (
-                              <div key={cd.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.75rem', color: 'var(--danger)' }}>
-                                <span>- {cd.name}</span>
-                                <span>₹{cd.due.toFixed(2)}</span>
+                          let totalCost = 0;
+                          let totalPaid = 0;
+                          custShiftSales.forEach(sale => {
+                            totalCost += sale.netTotal;
+                            const attr = saleAttributions[sale.id] || { paidAmt: 0, remainingAmt: sale.netTotal };
+                            totalPaid += attr.paidAmt;
+                          });
+                          const totalRemaining = totalCost - totalPaid;
+
+                          if (totalRemaining === 0) {
+                            // Fully paid - strike through customer name and cost
+                            return (
+                              <div key={custId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-muted)', textDecoration: 'line-through' }}>
+                                <span>- {customerName}</span>
+                                <span>₹{totalCost.toFixed(2)}</span>
                               </div>
-                            ))}
-                          </div>
-                        )}
+                            );
+                          } else if (totalPaid > 0) {
+                            // Partially paid - strike through paid amount and show balance
+                            return (
+                              <div key={custId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem' }}>
+                                <span style={{ color: 'var(--text-secondary)' }}>- {customerName}</span>
+                                <span style={{ color: 'var(--text-primary)' }}>
+                                  <span style={{ textDecoration: 'line-through', color: 'var(--text-muted)', marginRight: '0.4rem' }}>
+                                    ₹{totalPaid.toFixed(2)}
+                                  </span>
+                                  <span style={{ color: 'var(--danger)', fontWeight: '600' }}>
+                                    ₹{totalRemaining.toFixed(2)}
+                                  </span>
+                                </span>
+                              </div>
+                            );
+                          } else {
+                            // Unpaid - show full cost
+                            return (
+                              <div key={custId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'var(--text-secondary)' }}>
+                                <span>- {customerName}</span>
+                                <span style={{ color: 'var(--danger)', fontWeight: '600' }}>₹{totalCost.toFixed(2)}</span>
+                              </div>
+                            );
+                          }
+                        })}
                       </div>
 
                     </div>
@@ -351,15 +383,19 @@ export default function ChiefSettlements({
             )}
           </div>
 
-          {/* Right Footer: Total Obtained & Remaining to be Obtained */}
-          <div style={{ marginTop: 'auto', paddingTop: '1rem', borderTop: '1px solid var(--border-light)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-              <span>Total Amount Obtained:</span>
-              <strong style={{ color: 'var(--primary)' }}>₹{activePaymentsReceived.toFixed(2)}</strong>
+          {/* Right Footer: Total Uncollected Dues */}
+          <div style={{ marginTop: 'auto', paddingTop: '1.25rem', borderTop: '1px solid var(--border-light)', display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+              <span>Cash in Hand:</span>
+              <strong style={{ color: 'var(--primary)', fontWeight: '600' }}>
+                ₹{activeCollectedAmt.toFixed(2)}
+              </strong>
             </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.95rem' }}>
-              <span style={{ fontWeight: '700' }}>Total to be Obtained:</span>
-              <strong style={{ color: 'var(--danger)', fontSize: '1.1rem' }}>₹{activeDuesRemaining.toFixed(2)}</strong>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontWeight: '700', fontSize: '0.95rem' }}>Total Uncollected Dues:</span>
+              <strong style={{ fontSize: '1.25rem', color: 'var(--danger)', textShadow: '0 0 10px var(--danger-glow)' }}>
+                ₹{activeDuesRemaining.toFixed(2)}
+              </strong>
             </div>
           </div>
         </div>

@@ -83,17 +83,15 @@ CREATE TABLE IF NOT EXISTS settlements (
     amount NUMERIC NOT NULL
 );
 
--- 6. Seed standard food items (presets catalog)
-INSERT INTO items (id, name, "defaultPrice") VALUES
-('item_1', 'Fresh Milk (1L)', 60.00),
-('item_2', 'Whole Wheat Bread (400g)', 45.00),
-('item_3', 'Brown Eggs (Dozen)', 90.00),
-('item_4', 'Basmati Rice (1kg)', 110.00),
-('item_5', 'Fresh Chicken Breast (1kg)', 280.00),
-('item_6', 'Organic Apples (1kg)', 180.00),
-('item_7', 'Potatoes (1kg)', 30.00),
-('item_8', 'Cheddar Cheese (250g)', 150.00)
-ON CONFLICT (id) DO NOTHING;
+-- 6. Create app settings table for global security PIN
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
+
+INSERT INTO app_settings (key, value) VALUES
+('security_pin', '12345')
+ON CONFLICT (key) DO NOTHING;
 ```
 
 4. Click the green **Run** button at the bottom-right of the SQL editor box.
@@ -108,5 +106,5 @@ By default, Supabase secures your database so only logged-in users can write dat
 1. Click on **Table Editor** (the grid icon 📊) on the left sidebar of the Supabase dashboard.
 2. Select the `customers` table.
 3. At the top of the screen, you will see a badge that says **RLS enabled**. Click on the **RLS** dropdown next to it and select **Disable RLS** (confirm in the popup).
-4. **Repeat this step** to disable RLS on the other 4 tables: `items`, `sales`, `payments`, and `settlements`.
+4. **Repeat this step** to disable RLS on the other 5 tables: `items`, `sales`, `payments`, `settlements`, and `app_settings`.
 5. Now, our React app can save daily log changes directly using the Anon key!

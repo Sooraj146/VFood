@@ -148,7 +148,7 @@ export const db = {
       .from('sales')
       .update({
         discountAmount: discount,
-        discountReason: discount > 0 ? discountReason.trim() : '',
+        discountReason: discount !== 0 ? discountReason.trim() : '',
         netTotal
       })
       .eq('id', saleId);
@@ -169,14 +169,14 @@ export const db = {
       const baseCost = sale.quantity * sale.unitPrice;
       const proportion = baseCost / totalBaseCost;
       const allottedDiscount = parseFloat((proportion * totalDiscountAmount).toFixed(2));
-      const discountAmount = Math.min(baseCost, allottedDiscount);
-      const netTotal = parseFloat((baseCost - discountAmount).toFixed(2));
+      const discountAmount = allottedDiscount > 0 ? Math.min(baseCost, allottedDiscount) : allottedDiscount;
+      const netTotal = parseFloat(Math.max(0, baseCost - discountAmount).toFixed(2));
 
       const { error } = await supabase
         .from('sales')
         .update({
           discountAmount,
-          discountReason: discountAmount > 0 ? discountReason.trim() : '',
+          discountReason: discountAmount !== 0 ? discountReason.trim() : '',
           netTotal
         })
         .eq('id', sale.id);
@@ -286,5 +286,28 @@ export const db = {
       totalOwedToChief: parseFloat(totalOwedToChief.toFixed(2)),
       customersWithBalances
     };
+  },
+
+  // Security App Settings (Passcode PIN)
+  getSecurityPin: async () => {
+    const { data, error } = await supabase
+      .from('app_settings')
+      .select('value')
+      .eq('key', 'security_pin')
+      .single();
+    if (error) {
+      // Fallback gracefully if table isn't created or query fails
+      console.warn("Could not load security PIN from database, using fallback:", error.message);
+      return '12345';
+    }
+    return data?.value || '12345';
+  },
+
+  updateSecurityPin: async (newPin) => {
+    const { error } = await supabase
+      .from('app_settings')
+      .upsert({ key: 'security_pin', value: newPin });
+    if (error) throw error;
+    return true;
   }
 };

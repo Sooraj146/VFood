@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Search, 
   UserPlus, 
@@ -110,6 +111,19 @@ export default function Customers({
     });
   };
 
+  const handleCallCustomer = (phone, name) => {
+    if (!phone) {
+      showAlert(`No phone number registered for ${name}.`);
+      return;
+    }
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+    if (isMobile) {
+      window.location.href = `tel:${phone.replace(/\s+/g, '')}`;
+    } else {
+      showAlert('This feature is only available on mobile phones.');
+    }
+  };
+
   // Get specific histories for the customer
   const customerSales = selectedCustomer 
     ? sales.filter(s => s.customerId === selectedCustomer.id).sort((a,b) => new Date(b.date) - new Date(a.date))
@@ -137,21 +151,23 @@ export default function Customers({
   // Single discount modal trigger
   const handleOpenSingleDiscount = (sale) => {
     setEditingSale(sale);
-    setSingleDiscount(sale.discountAmount > 0 ? sale.discountAmount.toString() : '');
+    setSingleDiscount(sale.netTotal.toString());
     setSingleReason(sale.discountReason || '');
   };
 
   const handleSingleDiscountSubmit = (e) => {
     e.preventDefault();
-    const discountVal = parseFloat(singleDiscount) || 0;
-    const baseCost = editingSale.quantity * editingSale.unitPrice;
-
-    if (discountVal < 0 || discountVal > baseCost) {
-      showAlert('Discount amount must be between ₹0 and the standard order cost.');
+    const newAmtVal = parseFloat(singleDiscount);
+    if (isNaN(newAmtVal) || newAmtVal < 0) {
+      showAlert('New amount must be ₹0 or greater.');
       return;
     }
-    if (discountVal > 0 && !singleReason.trim()) {
-      showAlert('Please specify a reason for the discount.');
+
+    const baseCost = editingSale.quantity * editingSale.unitPrice;
+    const discountVal = baseCost - newAmtVal;
+
+    if (discountVal !== 0 && !singleReason.trim()) {
+      showAlert('Please specify a reason for the price adjustment.');
       return;
     }
 
@@ -165,23 +181,33 @@ export default function Customers({
     }
   };
 
+  const handleOpenBulkModal = () => {
+    const selectedSales = sales.filter(s => checkedSaleIds.includes(s.id));
+    const currentNetTotal = selectedSales.reduce((acc, s) => acc + s.netTotal, 0);
+    setBulkDiscount(currentNetTotal.toString());
+    setBulkReason('');
+    setShowBulkModal(true);
+  };
+
   // Bulk discount trigger
   const handleBulkDiscountSubmit = (e) => {
     e.preventDefault();
-    const discountVal = parseFloat(bulkDiscount) || 0;
+    const newTotalAmt = parseFloat(bulkDiscount);
+    if (isNaN(newTotalAmt) || newTotalAmt < 0) {
+      showAlert('New total amount must be ₹0 or greater.');
+      return;
+    }
+
     const selectedSales = sales.filter(s => checkedSaleIds.includes(s.id));
     const totalBaseCost = selectedSales.reduce((acc, s) => acc + (s.quantity * s.unitPrice), 0);
+    const totalAdjustment = totalBaseCost - newTotalAmt;
 
-    if (discountVal < 0 || discountVal > totalBaseCost) {
-      showAlert(`Discount must be between ₹0 and the total cost of selected orders (₹${totalBaseCost.toFixed(2)}).`);
-      return;
-    }
-    if (discountVal > 0 && !bulkReason.trim()) {
-      showAlert('Please select or specify a reason for the discount.');
+    if (totalAdjustment !== 0 && !bulkReason.trim()) {
+      showAlert('Please select or specify a reason for the price adjustment.');
       return;
     }
 
-    onApplyBulkDiscount(checkedSaleIds, discountVal, bulkReason);
+    onApplyBulkDiscount(checkedSaleIds, totalAdjustment, bulkReason);
     setCheckedSaleIds([]);
     setShowBulkModal(false);
     setBulkDiscount('');
@@ -201,9 +227,9 @@ export default function Customers({
   return (
     <div className="customers-container">
       {/* Search and Filters Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
-        <div style={{ display: 'flex', gap: '1rem', flex: 1, minWidth: '280px' }}>
-          <div className="search-bar-container" style={{ flex: 1, marginBottom: 0 }}>
+      <div className="customers-header-bar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '1rem', marginBottom: '1.5rem' }}>
+        <div className="customers-filter-group" style={{ display: 'flex', gap: '1rem', flex: 1, minWidth: '280px' }}>
+          <div className="search-bar-container customers-search-bar" style={{ flex: 1, marginBottom: 0 }}>
             <Search className="search-bar-icon" size={18} />
             <input 
               type="text" 
@@ -213,21 +239,24 @@ export default function Customers({
               onChange={e => setSearch(e.target.value)}
             />
           </div>
+        </div>
+        
+        <div className="customers-actions-row" style={{ display: 'flex', gap: '1rem' }}>
           <button 
-            className={`btn ${filterDebtors ? 'btn-primary' : 'btn-secondary'}`}
+            className={`btn customers-filter-btn ${filterDebtors ? 'btn-primary' : 'btn-secondary'}`}
             onClick={() => setFilterDebtors(!filterDebtors)}
             style={{ whiteSpace: 'nowrap' }}
           >
             {filterDebtors ? 'Showing Debtors Only' : 'Filter by Debtors'}
           </button>
+          
+          <button className="btn btn-primary customers-add-btn" onClick={handleOpenAddModal}>
+            <UserPlus size={18} /> Add Customer
+          </button>
         </div>
-        
-        <button className="btn btn-primary" onClick={handleOpenAddModal}>
-          <UserPlus size={18} /> Add Customer
-        </button>
       </div>
 
-      {/* Customers List Grid */}
+      {/* Customers List Table */}
       {filteredCustomers.length === 0 ? (
         <div className="panel empty-state">
           <div className="empty-state-icon"><Users size={48} /></div>
@@ -235,52 +264,105 @@ export default function Customers({
           <button className="btn btn-primary" onClick={handleOpenAddModal}>Add New Customer</button>
         </div>
       ) : (
-        <div className="customer-grid">
-          {filteredCustomers.map(customer => {
-            const isDebtor = customer.outstandingBalance > 0;
-            return (
-              <div 
-                key={customer.id} 
-                className="customer-card" 
-                onClick={() => {
-                  setSelectedCustomer(customer);
-                  setActiveProfileTab('purchases');
-                  setCheckedSaleIds([]);
-                }}
-              >
-                <div className="customer-card-header">
-                  <div>
-                    <h3 className="customer-name">{customer.name}</h3>
-                    <span className="customer-phone">
-                      <Phone size={11} style={{ marginRight: '4px', verticalAlign: 'middle' }} /> 
-                      {customer.phone}
-                    </span>
-                  </div>
-                  <span className={`badge ${isDebtor ? 'danger' : 'success'}`}>
-                    {isDebtor ? 'Owes Balance' : 'Settled'}
-                  </span>
-                </div>
-                
-                <div className="customer-stats">
-                  <div className="stat-box">
-                    <span className="stat-label">Outstanding</span>
-                    <span className="stat-val" style={{ color: isDebtor ? 'var(--danger)' : 'var(--primary)' }}>
-                      ₹{customer.outstandingBalance.toFixed(2)}
-                    </span>
-                  </div>
-                  <div className="stat-box" style={{ alignItems: 'flex-end' }}>
-                    <span className="stat-label">Total Bought</span>
-                    <span className="stat-val">₹{customer.totalPurchased.toFixed(2)}</span>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+        <div className="panel" style={{ padding: 0, overflow: 'hidden' }}>
+          <div className="table-wrapper">
+            <table className="data-table" style={{ minWidth: '750px' }}>
+              <thead>
+                <tr>
+                  <th style={{ width: '60px' }}>Sl. No.</th>
+                  <th>Name</th>
+                  <th>Phone</th>
+                  <th>Total Bought</th>
+                  <th>Paid</th>
+                  <th>Outstanding</th>
+                  <th style={{ textAlign: 'right', minWidth: '130px' }}>Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredCustomers.sort((a,b) => a.name.localeCompare(b.name)).map((customer, index) => {
+                  const isDebtor = customer.outstandingBalance > 0;
+                  const paid = customer.totalPurchased - customer.outstandingBalance;
+                  return (
+                    <tr key={customer.id}>
+                      <td style={{ color: 'var(--text-secondary)', fontWeight: '500' }}>
+                        {index + 1}
+                      </td>
+                      <td>
+                        <span
+                          className="clickable-customer-name"
+                          onClick={() => {
+                            setSelectedCustomer(customer);
+                            setActiveProfileTab('purchases');
+                            setCheckedSaleIds([]);
+                          }}
+                          style={{ 
+                            color: 'var(--primary)', 
+                            fontWeight: '600', 
+                            cursor: 'pointer'
+                          }}
+                        >
+                          {customer.name}
+                        </span>
+                      </td>
+                      <td style={{ color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                        {customer.phone || 'N/A'}
+                      </td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        ₹{customer.totalPurchased.toFixed(2)}
+                      </td>
+                      <td style={{ color: 'var(--success)', whiteSpace: 'nowrap' }}>
+                        ₹{paid.toFixed(2)}
+                      </td>
+                      <td style={{ 
+                        color: isDebtor ? 'var(--danger)' : 'var(--primary)', 
+                        fontWeight: '600',
+                        whiteSpace: 'nowrap'
+                      }}>
+                        ₹{customer.outstandingBalance.toFixed(2)}
+                      </td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'flex-end' }}>
+                          {/* Call Button */}
+                          <button 
+                            className="btn-icon-only btn-secondary" 
+                            style={{ color: 'var(--primary)' }}
+                            onClick={() => handleCallCustomer(customer.phone, customer.name)}
+                            title={`Call ${customer.name}`}
+                          >
+                            <Phone size={14} />
+                          </button>
+                          
+                          {/* Edit Button */}
+                          <button 
+                            className="btn-icon-only btn-secondary" 
+                            onClick={() => handleOpenEditModal(customer)}
+                            title="Edit customer details"
+                          >
+                            <Edit3 size={14} />
+                          </button>
+                          
+                          {/* Delete Button */}
+                          <button 
+                            className="btn-icon-only btn-secondary" 
+                            style={{ color: 'var(--danger)' }}
+                            onClick={() => handleDelete(customer.id)}
+                            title="Delete customer"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
       {/* Add / Edit Customer Modal */}
-      {showAddModal && (
+      {showAddModal && createPortal(
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '450px' }}>
             <div className="modal-header">
@@ -324,11 +406,12 @@ export default function Customers({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Customer Profile Ledger Modal */}
-      {selectedCustomer && (
+      {selectedCustomer && createPortal(
         <div className="modal-overlay" onClick={() => setSelectedCustomer(null)}>
           <div className="modal-content" onClick={e => e.stopPropagation()}>
             <div className="modal-header">
@@ -441,10 +524,10 @@ export default function Customers({
                       </div>
                       <button 
                         className="btn btn-primary" 
-                        onClick={() => setShowBulkModal(true)}
+                        onClick={handleOpenBulkModal}
                         style={{ padding: '0.35rem 0.75rem', fontSize: '0.8rem', background: 'var(--accent-gold)', color: '#000' }}
                       >
-                        <Sparkles size={13} /> Apply Bulk Discount
+                        <Sparkles size={13} /> Apply Bulk Adjustment
                       </button>
                     </div>
                   )}
@@ -459,7 +542,7 @@ export default function Customers({
                         <thead>
                           <tr>
                             <th style={{ width: '40px' }}></th>
-                            <th>Date</th>
+                            <th style={{ whiteSpace: 'nowrap' }}>Date</th>
                             <th>Food Item</th>
                             <th>Qty</th>
                             <th>Unit Price</th>
@@ -480,7 +563,7 @@ export default function Customers({
                                     {isChecked ? <CheckSquare size={16} /> : <Square size={16} />}
                                   </div>
                                 </td>
-                                <td>{sale.date}</td>
+                                <td style={{ whiteSpace: 'nowrap' }}>{sale.date}</td>
                                 <td>
                                   <strong style={{ color: 'var(--text-primary)' }}>{sale.itemName}</strong>
                                   {sale.discountAmount > 0 && (
@@ -563,7 +646,6 @@ export default function Customers({
                           <tr>
                             <th>Date</th>
                             <th>Amount Paid</th>
-                            <th>Method</th>
                             <th>Notes/Reference</th>
                             <th style={{ textAlign: 'right' }}>Actions</th>
                           </tr>
@@ -574,9 +656,6 @@ export default function Customers({
                               <td>{pay.date}</td>
                               <td style={{ color: 'var(--primary)', fontWeight: '600' }}>
                                 ₹{pay.amount.toFixed(2)}
-                              </td>
-                              <td>
-                                <span className="badge info">{pay.paymentMethod}</span>
                               </td>
                               <td style={{ color: 'var(--text-secondary)', fontStyle: pay.notes ? 'normal' : 'italic' }}>
                                 {pay.notes || 'None'}
@@ -605,19 +684,17 @@ export default function Customers({
               )}
             </div>
             
-            <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setSelectedCustomer(null)}>Close Profile</button>
-            </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Individual Order Price Reduction Modal */}
-      {editingSale && (
+      {/* Individual Order Price Adjustment Modal */}
+      {editingSale && createPortal(
         <div className="modal-overlay" onClick={() => setEditingSale(null)}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '450px' }}>
             <div className="modal-header">
-              <h3>Adjust Price (Reduction)</h3>
+              <h3>Adjust Price</h3>
               <button className="btn-icon-only btn-secondary" onClick={() => setEditingSale(null)}>
                 <X size={18} />
               </button>
@@ -640,32 +717,32 @@ export default function Customers({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Price Reduction Amount (₹)</label>
+                  <label className="form-label">New Amount (₹)</label>
                   <input 
                     type="number" 
                     step="0.01"
                     min="0"
-                    max={editingSale.quantity * editingSale.unitPrice}
                     className="form-control"
                     placeholder="0.00"
                     value={singleDiscount}
                     onChange={e => setSingleDiscount(e.target.value)}
+                    required
                   />
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Reason for Reduction</label>
+                  <label className="form-label">Reason for Adjustment</label>
                   <select
                     className="form-control"
                     value={singleReason}
                     onChange={e => setSingleReason(e.target.value)}
-                    required={parseFloat(singleDiscount) > 0}
+                    required={parseFloat(singleDiscount) !== (editingSale.quantity * editingSale.unitPrice)}
                   >
                     <option value="">-- Select Reason --</option>
                     <option value="Damaged/Spoiled Goods">Damaged/Spoiled Goods</option>
-                    <option value="Expiry discount">Expiry discount</option>
-                    <option value="Bulk Purchase Discount">Bulk Purchase Discount</option>
-                    <option value="Loyalty/Regular Buyer Discount">Loyalty/Regular Buyer Discount</option>
+                    <option value="Expiry adjustment">Expiry adjustment</option>
+                    <option value="Bulk Purchase Adjustment">Bulk Purchase Adjustment</option>
+                    <option value="Loyalty/Regular Buyer Adjustment">Loyalty/Regular Buyer Adjustment</option>
                     <option value="Special adjustment / Waiver">Special adjustment / Waiver</option>
                   </select>
                 </div>
@@ -680,11 +757,12 @@ export default function Customers({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* Bulk Set Price Reduction Modal */}
-      {showBulkModal && (
+      {/* Bulk Set Price Adjustment Modal */}
+      {showBulkModal && createPortal(
         <div className="modal-overlay" onClick={() => setShowBulkModal(false)}>
           <div className="modal-content" onClick={e => e.stopPropagation()} style={{ maxWidth: '450px' }}>
             <div className="modal-header">
@@ -705,17 +783,16 @@ export default function Customers({
                     <strong>₹{selectedSalesSummaryTotal.toFixed(2)}</strong>
                   </div>
                   <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: '0.5rem', display: 'block' }}>
-                    Note: The discount amount entered below will be distributed proportionally across all selected orders based on their values.
+                    Note: The new total amount entered below will be distributed proportionally across all selected orders based on their values.
                   </span>
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Total Price Reduction (₹)</label>
+                  <label className="form-label">New Total Amount (₹)</label>
                   <input 
                     type="number" 
                     step="0.01"
                     min="0"
-                    max={selectedSalesSummaryTotal}
                     className="form-control"
                     placeholder="0.00"
                     value={bulkDiscount}
@@ -726,7 +803,7 @@ export default function Customers({
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">Reason for Reduction</label>
+                  <label className="form-label">Reason for Adjustment</label>
                   <select
                     className="form-control"
                     value={bulkReason}
@@ -735,9 +812,9 @@ export default function Customers({
                   >
                     <option value="">-- Select Reason --</option>
                     <option value="Damaged/Spoiled Goods">Damaged/Spoiled Goods</option>
-                    <option value="Expiry discount">Expiry discount</option>
-                    <option value="Bulk Purchase Discount">Bulk Purchase Discount</option>
-                    <option value="Loyalty/Regular Buyer Discount">Loyalty/Regular Buyer Discount</option>
+                    <option value="Expiry adjustment">Expiry adjustment</option>
+                    <option value="Bulk Purchase Adjustment">Bulk Purchase Adjustment</option>
+                    <option value="Loyalty/Regular Buyer Adjustment">Loyalty/Regular Buyer Adjustment</option>
                     <option value="Other / Special Waiver">Other / Special Waiver</option>
                   </select>
                 </div>
@@ -747,12 +824,13 @@ export default function Customers({
                   Cancel
                 </button>
                 <button type="submit" className="btn btn-primary">
-                  Distribute Discount
+                  Apply Adjustment
                 </button>
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

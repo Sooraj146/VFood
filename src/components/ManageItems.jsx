@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { 
   Tag, 
   Search, 
@@ -169,7 +170,7 @@ export default function ManageItems({
       </div>
 
       {/* Add / Edit Preset Modal */}
-      {showModal && (
+      {showModal && createPortal(
         <div className="modal-overlay">
           <div className="modal-content" style={{ maxWidth: '500px' }}>
             <div className="modal-header">
@@ -217,7 +218,8 @@ export default function ManageItems({
               </div>
             </form>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

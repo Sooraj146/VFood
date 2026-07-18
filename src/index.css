@@ -159,14 +159,16 @@ button, input, select, textarea {
   flex-shrink: 0;
 }
 
-.brand span {
+.brand span,
+.brand .change-pin-trigger {
   opacity: 0;
   visibility: hidden;
-  transition: opacity var(--transition-fast);
+  transition: opacity var(--transition-fast), visibility var(--transition-fast);
   white-space: nowrap;
 }
 
-.sidebar:hover .brand span {
+.sidebar:hover .brand span,
+.sidebar:hover .brand .change-pin-trigger {
   opacity: 1;
   visibility: visible;
 }
@@ -903,9 +905,11 @@ button, input, select, textarea {
   }
 
   .nav-item {
+    display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 0.2rem;
+    justify-content: center;
+    gap: 0.15rem;
     padding: 0.35rem 0.5rem !important;
     border-radius: var(--radius-sm);
     width: auto !important;
@@ -913,16 +917,252 @@ button, input, select, textarea {
   }
 
   .nav-item span {
+    display: none !important;
+  }
+
+  .nav-item.active span {
     display: block !important;
     opacity: 1 !important;
     visibility: visible !important;
-    font-size: 0.65rem !important;
+    font-size: 0.625rem !important;
     margin-left: 0 !important;
+    font-weight: 700;
+    color: var(--primary);
+    animation: navLabelExpand 0.25s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+  }
+
+  @keyframes navLabelExpand {
+    from {
+      opacity: 0;
+      transform: translateY(4px) scale(0.95);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
   }
 }
 
 @keyframes spin {
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
+}
+
+/* Smooth page transition animations for tab switching */
+.record-sale-container,
+.customers-container,
+.manage-items-container,
+.record-payment-container,
+.chief-settlement-container {
+  animation: pageFadeIn 0.35s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity, transform;
+}
+
+@keyframes pageFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* 2-column Customer Grid in order intake modal */
+.modal-customer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 0.5rem 0.75rem;
+}
+
+@media (max-width: 600px) {
+  .modal-customer-grid {
+    grid-template-columns: 1fr;
+    gap: 0.4rem;
+  }
+}
+
+/* Responsive Customers Table */
+@media (max-width: 600px) {
+  .hide-mobile {
+    display: none !important;
+  }
+}
+
+.clickable-customer-name {
+  transition: color var(--transition-fast);
+}
+
+.clickable-customer-name:hover {
+  text-decoration: underline;
+  color: var(--primary-hover) !important;
+}
+
+/* 2x2 Payment Form Grid */
+.payment-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 1rem 1.5rem;
+}
+
+@media (max-width: 600px) {
+  .payment-form-grid {
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+  }
+}
+
+/* Mobile-only styles for Record Sales Header and Customer Tab Header & Modal viewports */
+@media (max-width: 600px) {
+  /* Record Sales Header adjustments */
+  .record-sales-header-panel {
+    padding: 0.75rem !important;
+  }
+  .record-sales-header-bar {
+    display: grid !important;
+    grid-template-columns: 1.2fr 0.8fr !important;
+    gap: 0.5rem !important;
+    align-items: stretch !important;
+  }
+  .sales-header-controls-row {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.4rem !important;
+    width: 100% !important;
+  }
+  .sales-header-date {
+    width: 100% !important;
+    gap: 0.35rem !important;
+  }
+  .sales-header-date input {
+    width: 100% !important;
+    padding: 0.4rem !important;
+    font-size: 0.85rem !important;
+    height: 38px !important;
+  }
+  .sales-header-shift {
+    width: 100% !important;
+    height: 38px !important;
+    padding: 0.2rem !important;
+    border-radius: var(--radius-sm) !important;
+    align-items: center !important;
+  }
+  .sales-header-shift button {
+    flex: 1 !important;
+    padding: 0.3rem 0.5rem !important;
+    font-size: 0.75rem !important;
+    height: 100% !important;
+    border-radius: 4px !important;
+  }
+  .sales-header-add-btn {
+    width: 100% !important;
+    height: 100% !important;
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 0.25rem !important;
+    font-size: 0.75rem !important;
+    padding: 0.4rem !important;
+    line-height: 1.2 !important;
+    text-align: center !important;
+    margin-top: 0 !important;
+  }
+
+  /* Customer Tab Header adjustments */
+  .customers-header-bar {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 0.75rem !important;
+    align-items: stretch !important;
+    margin-bottom: 1rem !important;
+  }
+  .customers-filter-group {
+    display: flex !important;
+    width: 100% !important;
+    gap: 0.5rem !important;
+  }
+  .customers-search-bar {
+    width: 100% !important;
+    height: 38px !important;
+  }
+  .customers-search-bar input {
+    height: 38px !important;
+    font-size: 0.85rem !important;
+  }
+  .customers-actions-row {
+    display: grid !important;
+    grid-template-columns: 1fr 1fr !important;
+    gap: 0.5rem !important;
+    width: 100% !important;
+  }
+  .customers-filter-btn {
+    width: 100% !important;
+    height: 38px !important;
+    padding: 0.4rem !important;
+    font-size: 0.8rem !important;
+    white-space: nowrap !important;
+    justify-content: center !important;
+  }
+  .customers-add-btn {
+    width: 100% !important;
+    height: 38px !important;
+    padding: 0.4rem !important;
+    font-size: 0.8rem !important;
+    justify-content: center !important;
+  }
+
+  /* Customer details modal mobile full layout fit */
+  .modal-overlay {
+    padding: 0.5rem !important;
+  }
+  .modal-content {
+    border-radius: var(--radius-md) !important;
+    max-height: 95vh !important;
+  }
+  .modal-header {
+    padding: 1rem !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    gap: 0.75rem !important;
+  }
+  .modal-header div:first-child {
+    width: 100% !important;
+  }
+  .modal-header div:last-child {
+    width: 100% !important;
+    justify-content: flex-end !important;
+  }
+  .modal-body {
+    padding: 1rem !important;
+  }
+  .modal-content .data-table {
+    min-width: 600px !important;
+  }
+  .detail-tabs {
+    margin-bottom: 1rem !important;
+  }
+  .detail-tab {
+    padding: 0.4rem 0.60rem !important;
+    font-size: 0.75rem !important;
+  }
+}
+
+/* Shake Animation with Red Border for Incorrect Passcode Entry */
+.shake-error {
+  border-color: var(--danger) !important;
+  box-shadow: 0 0 14px rgba(244, 63, 94, 0.45) !important;
+  animation: violentShake 0.4s cubic-bezier(.36,.07,.19,.97) both;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  perspective: 1000px;
+}
+
+@keyframes violentShake {
+  10%, 90% { transform: translate3d(-4px, 0, 0); }
+  20%, 80% { transform: translate3d(8px, 0, 0); }
+  30%, 50%, 70% { transform: translate3d(-10px, 0, 0); }
+  40%, 60% { transform: translate3d(10px, 0, 0); }
 }
 
