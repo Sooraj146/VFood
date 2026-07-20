@@ -128,6 +128,46 @@ export default function ChiefSettlements({
       return shiftOrder[b.timeSlot] - shiftOrder[a.timeSlot];
     });
 
+  const [showChiefSummary, setShowChiefSummary] = useState(false);
+  const [showReceivablesSummary, setShowReceivablesSummary] = useState(false);
+
+  // Group active sales by unit price tier (e.g. 10 x 70 = 700) up to selected payout date
+  const chiefSummaryTiersMap = {};
+  activeSales.forEach(s => {
+    const unitPriceVal = s.unitPrice || (s.quantity ? s.netTotal / s.quantity : 0);
+    const priceKey = unitPriceVal.toFixed(2);
+    if (!chiefSummaryTiersMap[priceKey]) {
+      chiefSummaryTiersMap[priceKey] = {
+        price: parseFloat(priceKey),
+        totalQty: 0,
+        totalAmount: 0
+      };
+    }
+    chiefSummaryTiersMap[priceKey].totalQty += s.quantity;
+    chiefSummaryTiersMap[priceKey].totalAmount += s.netTotal;
+  });
+  const chiefSummaryTiers = Object.values(chiefSummaryTiersMap).sort((a, b) => b.price - a.price);
+
+  // Group remaining balances by customer up to selected payout date
+  const customerDuesMap = {};
+  activeSales.forEach(s => {
+    const attr = saleAttributions[s.id] || { paidAmt: 0, remainingAmt: s.netTotal };
+    if (!customerDuesMap[s.customerId]) {
+      const customer = customers.find(c => c.id === s.customerId);
+      customerDuesMap[s.customerId] = {
+        customerId: s.customerId,
+        customerName: customer ? customer.name : 'Unknown Customer',
+        remainingAmt: 0,
+        totalCost: 0
+      };
+    }
+    customerDuesMap[s.customerId].remainingAmt += attr.remainingAmt;
+    customerDuesMap[s.customerId].totalCost += s.netTotal;
+  });
+  const receivablesSummaryList = Object.values(customerDuesMap)
+    .filter(item => item.remainingAmt > 0)
+    .sort((a, b) => b.remainingAmt - a.remainingAmt);
+
   return (
     <div className="chief-settlement-container">
 
@@ -243,12 +283,54 @@ export default function ChiefSettlements({
         {/* Left Column: Chief's Order Owed Ledger */}
         <div className="panel" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div>
-            <div className="panel-header">
-              <h3 className="panel-title" style={{ color: 'var(--text-primary)' }}>
+            <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 className="panel-title" style={{ color: 'var(--text-primary)', margin: 0 }}>
                 Chief's Order Ledger
               </h3>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Orders sorted by Date & Shift</span>
+              <button
+                type="button"
+                className={`btn ${showChiefSummary ? 'btn-danger' : 'btn-primary'}`}
+                onClick={() => setShowChiefSummary(!showChiefSummary)}
+                style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', fontWeight: '600' }}
+              >
+                {showChiefSummary ? 'Hide Summary' : 'Summarize'}
+              </button>
             </div>
+
+            {/* Summarize Div for Chief's Order Ledger */}
+            {showChiefSummary && (
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--border-hover)',
+                borderRadius: 'var(--radius-md)',
+                padding: '1rem',
+                marginBottom: '1.25rem',
+                animation: 'scaleUp 0.15s ease-out'
+              }}>
+                <div style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--accent-gold)', marginBottom: '0.75rem', borderBottom: '1px solid var(--border-light)', paddingBottom: '0.4rem' }}>
+                  📊 Cost Calculation Breakdown (Up to {date})
+                </div>
+
+                {chiefSummaryTiers.length === 0 ? (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No active orders up to selected payout date.</div>
+                ) : (
+                  <div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.75rem' }}>
+                      {chiefSummaryTiers.map(tier => (
+                        <div key={tier.price} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
+                          <span>• {tier.totalQty} × ₹{tier.price.toFixed(2)}</span>
+                          <span style={{ fontWeight: '600', color: 'var(--text-primary)' }}>= ₹{tier.totalAmount.toFixed(2)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ borderTop: '1px dashed var(--border-light)', paddingTop: '0.5rem', display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', fontWeight: '700' }}>
+                      <span>Total Calculation Sum:</span>
+                      <span style={{ color: 'var(--accent-gold)' }}>₹{activeSalesOwed.toFixed(2)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {sortedSlots.length === 0 ? (
               <div className="empty-state">No active orders after settlement.</div>
@@ -302,12 +384,54 @@ export default function ChiefSettlements({
         {/* Right Column: Collections & Receivables Ledger */}
         <div className="panel" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
           <div>
-            <div className="panel-header">
-              <h3 className="panel-title" style={{ color: 'var(--primary)' }}>
+            <div className="panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 className="panel-title" style={{ color: 'var(--primary)', margin: 0 }}>
                 Collections & Receivables Ledger
               </h3>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>Dues & unpaid balances by shift</span>
+              <button
+                type="button"
+                className={`btn ${showReceivablesSummary ? 'btn-danger' : 'btn-primary'}`}
+                onClick={() => setShowReceivablesSummary(!showReceivablesSummary)}
+                style={{ padding: '0.45rem 1rem', fontSize: '0.85rem', fontWeight: '600' }}
+              >
+                {showReceivablesSummary ? 'Hide Summary' : 'Summarize'}
+              </button>
             </div>
+
+            {/* Summarize Div for Collections & Receivables Ledger */}
+            {showReceivablesSummary && (
+              <div style={{
+                background: 'rgba(255, 255, 255, 0.03)',
+                border: '1px solid var(--border-hover)',
+                borderRadius: 'var(--radius-md)',
+                padding: '1rem',
+                marginBottom: '1.25rem',
+                animation: 'scaleUp 0.15s ease-out'
+              }}>
+                <div style={{ fontSize: '0.85rem', fontWeight: '700', color: 'var(--primary)', marginBottom: '0.75rem', borderBottom: '1px solid var(--border-light)', paddingBottom: '0.4rem' }}>
+                  📋 Remaining Dues Summary (Up to {date})
+                </div>
+
+                {receivablesSummaryList.length === 0 ? (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>No unpaid customer balances up to selected payout date.</div>
+                ) : (
+                  <div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem', marginBottom: '0.75rem' }}>
+                      {receivablesSummaryList.map(item => (
+                        <div key={item.customerId} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.85rem' }}>
+                          <span style={{ color: 'var(--text-secondary)' }}>• {item.customerName}</span>
+                          <span style={{ fontWeight: '600', color: 'var(--danger)' }}>₹{item.remainingAmt.toFixed(2)}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div style={{ borderTop: '1px dashed var(--border-light)', paddingTop: '0.5rem', display: 'flex', justifyContent: 'space-between', fontSize: '0.9rem', fontWeight: '700' }}>
+                      <span>Total Remaining Dues to Collect:</span>
+                      <span style={{ color: 'var(--danger)' }}>₹{activeDuesRemaining.toFixed(2)}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {sortedSlots.length === 0 ? (
               <div className="empty-state">No active balances after settlement.</div>
